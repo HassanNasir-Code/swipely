@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Swipely carousel maker</title>
+<meta name="claude:search" content="A free photo carousel maker for phones. Pick a template or start with up to 100 photos, and they fill frames on one long canvas that is cut into seamless swipeable slides. Edit photos, text, stickers and backgrounds, then save the slides as images. Neutral grey editor with bright sample layouts. Also: collage maker, photo dump maker, Instagram carousel app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@125,800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Instrument+Sans:wght@600&family=Instrument+Serif&family=DM+Serif+Display&family=Syne:wght@800&family=Bebas+Neue&family=Archivo+Black&family=Space+Mono&family=Special+Elite&family=Caveat:wght@600&family=Reenie+Beanie&family=Permanent+Marker&family=Pinyon+Script&family=Yeseva+One&family=Jost&display=swap">
+<style>
+:root{color-scheme:light;
+  /* Grey card: the neutral a photographer meters against, so photo colours read true. */
+  --card:#d4d5d3;--stage:#a3a4a2;--sheet:#fff;--well:#e9eae8;--ink:#131313;--dim:#50514f;
+  --pencil:#ffd21f; /* grease pencil: the one main action, and whatever is switched on */
+  --mark:#2b3cff;   /* selection and guides, readable over any photo */
+  --st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;background:var(--card);color:var(--ink);font:16px/1.45 "Hanken Grotesk",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+button,input,textarea{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;min-height:44px;user-select:none;-webkit-user-select:none}
+:focus-visible{outline:3px solid var(--mark);outline-offset:2px}
+[hidden]{display:none!important}
+svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block}
+.pill{background:var(--pencil);border-radius:8px;padding:0 22px;min-height:52px;font-weight:700}
+.pill.two{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+.pill:disabled{opacity:.4}
+.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 16px}.row::-webkit-scrollbar{display:none}.row>*{flex:none}
+.chip{background:var(--well);border-radius:6px;padding:0 14px;font-size:15px;font-weight:600}.chip[aria-pressed=true]{background:var(--ink);color:#fff}
+.view{position:fixed;inset:0;display:flex;flex-direction:column;background:var(--card)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#home{overflow-y:auto;display:block;padding-bottom:calc(40px + var(--sb))}
+#home header{display:flex;align-items:center;justify-content:space-between;padding:calc(10px + var(--st)) 16px 10px;height:calc(56px + var(--st))}
+#home header b,.start h1{font-family:"Anybody","Hanken Grotesk",sans-serif;font-weight:800;font-stretch:125%}
+#home header b{font-size:19px;letter-spacing:-.02em}
+#reel{overflow-x:auto;scrollbar-width:none;background:var(--ink)}#reel::-webkit-scrollbar{display:none}
+#strip0{position:relative;width:max-content}
+#strip0 canvas{height:max(min(44vh,410px),calc(100vw / 3.2));width:auto;display:block}
+#strip0 i{position:absolute;top:0;bottom:30px;border-left:2px dashed #fff}
+#strip0 ol{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;list-style:none;margin:0;padding:0;height:30px;color:#fff;font-size:13px;font-weight:600;align-items:center}#strip0 li{padding-left:16px}
+.start{padding:22px 16px 6px;max-width:1240px;margin:auto}
+.start h1{font-size:clamp(31px,8.4vw,58px);line-height:1;letter-spacing:-.035em;margin:4px 0 20px;max-width:13em;text-wrap:balance}
+.start div{display:flex;gap:10px;flex-wrap:wrap}
+#home h2{font-size:22px;letter-spacing:-.015em;margin:38px 16px 8px}
+#cats{gap:22px}#cats .chip{background:none;padding:0;border-radius:0;font-size:16px;color:var(--dim);border-bottom:3px solid transparent}#cats .chip[aria-pressed=true]{color:var(--ink);border-color:var(--ink)}
+.wrap{max-width:1240px;margin:auto}
+#recent .card{width:132px}
+.card{position:relative;text-align:left;display:block}
+.card canvas,.card .ph{width:100%;display:block;background:var(--well)}
+.card small{display:block;color:var(--dim);font-size:13px}.card strong{display:block;font-weight:600;font-size:15px;margin-top:8px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dots{position:absolute;top:4px;right:4px;width:44px;height:44px;display:grid;place-items:center}.dots i{background:#fff;border-radius:6px;width:32px;height:32px;display:grid;place-items:center}
+#grid{columns:2;column-gap:12px;padding:14px 16px}#grid .card{break-inside:avoid;width:100%;margin-bottom:20px}
+@media(min-width:680px){#grid{columns:4}}
+.foot{color:var(--dim);font-size:14px;padding:10px 16px;max-width:60ch}
+</style>
+<main id="home" class="view">
+  <header><b id="brand">Swipely</b><claude-share></claude-share></header>
+  <div id="reel" tabindex="0" aria-label="Example carousel, scroll sideways"></div>
+  <div class="wrap">
+    <section class="start"><h1>All your photos, one long swipe</h1><div><button class="pill" id="go">Start with photos</button><button class="pill two" id="blank">Blank canvas</button></div></section>
+    <section id="recentBox" hidden><h2>Your projects</h2><div class="row" id="recent"></div></section>
+    <h2>Templates</h2>
+    <div class="row" id="cats"></div>
+    <div id="grid"></div>
+    <p class="foot">The pictures shown here are drawings. This browser stores your photos and projects. If you clear its data, you delete them.</p>
+  </div>
+</main>
+
+<style>
+#peek .top,#out .top{display:flex;align-items:center;justify-content:space-between;padding:calc(6px + var(--st)) 8px 6px}
+.ib{width:44px;height:44px;display:grid;place-items:center;border-radius:50%}.ib:disabled{opacity:.3}
+.swipe{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;align-items:center}
+.swipe::-webkit-scrollbar{display:none}
+.swipe>*{flex:none;width:100%;height:100%;scroll-snap-align:center;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;position:relative}
+.swipe canvas,.swipe img{max-width:100%;max-height:100%;display:block;-webkit-touch-callout:default}
+.end{padding:12px 16px calc(14px + var(--sb));display:grid;gap:10px;max-width:560px;width:100%;margin:auto}
+.end p{margin:0;color:var(--dim);font-size:15px;text-align:center}
+.pips{display:flex;gap:5px;justify-content:center;flex-wrap:wrap;padding:10px}.pips i{width:9px;height:11px;background:#8d8e8c}.pips i.on{background:var(--ink)}
+.nav{display:flex;align-items:center;justify-content:center}
+.pickd{position:absolute;right:14px;bottom:14px;background:#fff;border-radius:6px;padding:0 14px;font-size:15px;font-weight:600}
+.two-up{display:grid;grid-template-columns:1fr auto;gap:10px}
+</style>
+<section id="peek" class="view" hidden>
+  <div class="top"><button class="ib" data-close="peek" aria-label="Back"></button><b id="peekName"></b><span class="ib"></span></div>
+  <div class="swipe" id="peekS"></div>
+  <div class="nav"><button class="ib" data-step="-1" aria-label="Previous slide"></button><div class="pips"></div><button class="ib" data-step="1" aria-label="Next slide"></button></div>
+  <div class="end"><p id="peekInfo"></p><button class="pill" id="use">Use template</button></div>
+</section>
+
+<style>
+#ed .top{background:var(--sheet);display:flex;align-items:center;padding:calc(6px + var(--st)) 8px 6px;gap:2px}#ed .top .sp{flex:1;text-align:center;font-size:15px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#ed .top .pill{min-height:40px;padding:0 18px}
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;background:var(--stage)}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#mini{position:absolute;display:flex;background:var(--ink);color:#fff;border-radius:8px;padding:0 6px}#mini button{width:42px;height:44px;display:grid;place-items:center}#mini svg{width:20px;height:20px}
+#again{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:var(--pencil);border-radius:8px;padding:0 20px;font-weight:700;white-space:nowrap}
+#panel{background:var(--sheet);padding:14px 0;max-height:42vh;overflow-y:auto}
+#panel h3{font-size:15px;font-weight:600;margin:10px 16px 6px}#panel h3:first-child{margin-top:0}
+#panel label.sl{display:grid;grid-template-columns:84px 1fr 38px;gap:10px;align-items:center;padding:0 16px;font-size:15px;min-height:40px}
+input[type=range]{accent-color:var(--ink);width:100%;height:32px}
+.sw{width:44px;height:44px;border-radius:50%;border:1px solid #0003;padding:0}.sw[aria-pressed=true]{box-shadow:inset 0 0 0 3px #fff,0 0 0 3px var(--ink);border:0;margin:0 3px}
+input.sw{appearance:none;background:conic-gradient(#f55,#fd5,#5d8,#5bf,#b6f,#f55);overflow:hidden}input.sw::-webkit-color-swatch-wrapper{opacity:0}
+.stk{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;padding:0 16px}.stk button{background:var(--well);border-radius:6px;height:64px;display:grid;place-items:center}.stk svg{width:36px;height:36px}
+.sld{position:relative;padding:0;border:3px solid transparent;overflow:hidden}.sld canvas{display:block}.sld[aria-pressed=true]{border-color:var(--ink)}
+.lay{display:grid;grid-template-columns:1fr repeat(4,42px);align-items:center;padding:0 8px 0 16px}.lay button:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lay .ib{width:42px}.lay.on button:first-child{font-weight:700}
+#bar{display:flex;background:var(--sheet);border-top:1px solid var(--card);padding:4px 6px calc(4px + var(--sb));overflow-x:auto;scrollbar-width:none}#bar::-webkit-scrollbar{display:none}
+#bar button{flex:1 0 auto;min-width:50px;display:grid;justify-items:center;gap:3px;font-size:13px;padding:8px 5px;border-radius:6px;font-weight:500}#bar button[aria-pressed=true]{background:var(--pencil)}
+#write{position:absolute;inset:0 0 auto;background:var(--sheet);padding:12px 16px;display:grid;gap:10px;}
+#write textarea{width:100%;background:var(--well);border:0;border-radius:6px;padding:12px;font-size:18px;min-height:84px;resize:none}
+</style>
+<section id="ed" class="view" hidden>
+  <div class="top"><button class="ib" id="back" aria-label="Back to home"></button><button class="ib" id="undo" aria-label="Undo"></button><button class="ib" id="redo" aria-label="Redo"></button><span class="sp" id="where"></span><button class="pill" id="done">Export</button></div>
+  <div id="stage"><canvas id="cv" aria-label="Carousel canvas"></canvas>
+    <div id="mini" hidden></div><button id="again" hidden>Try another layout</button>
+    <div id="write" hidden><textarea id="words" aria-label="Text"></textarea><button class="pill" id="wrote">Done</button></div>
+  </div>
+  <div id="panel" hidden></div>
+  <nav id="bar"></nav>
+</section>
+
+<section id="out" class="view" hidden>
+  <div class="top"><button class="ib" data-close="out" aria-label="Back to editor"></button><b id="outName">Your carousel</b><span class="ib"></span></div>
+  <div class="swipe" id="outS"></div>
+  <div class="nav"><button class="ib" data-step="-1" aria-label="Previous slide"></button><div class="pips"></div><button class="ib" data-step="1" aria-label="Next slide"></button></div>
+  <div class="end"><p id="outInfo"></p><div class="row" style="justify-content:center;padding:0"><button class="chip" id="jpg" aria-pressed="true">JPG</button><button class="chip" id="png" aria-pressed="false">PNG</button></div><div class="two-up"><button class="pill" id="save" disabled>Export slides</button><button class="pill two" id="zip" disabled>Zip</button></div></div>
+</section>
+
+<style>
+#shade{position:fixed;inset:0;background:#1313138c;display:flex;align-items:flex-end;justify-content:center;z-index:9}
+#sheet{background:var(--sheet);width:100%;max-width:560px;border-radius:14px 14px 0 0;padding:20px 0 calc(20px + var(--sb));max-height:86vh;overflow-y:auto}
+#sheet h2{font-size:21px;margin:0 16px 6px;letter-spacing:-.02em}#sheet p{margin:0 16px 14px;color:var(--dim)}
+#sheet .acts{display:grid;gap:8px;padding:0 16px}#sheet input[type=text]{background:var(--well);border:0;border-radius:6px;padding:14px;margin:0 16px 12px;width:calc(100% - 32px)}
+.fmt{display:flex;gap:12px;align-items:flex-end;justify-content:center;padding:10px 16px 18px}.fmt button{display:grid;justify-items:center;gap:6px;font-size:14px;flex:1;max-width:90px}.fmt i{width:100%;background:var(--well);display:grid;place-items:center;font-style:normal;font-weight:700}.fmt [aria-pressed=true] i{background:var(--ink);color:#fff}
+.sty{display:flex;gap:10px;padding:0 16px 16px;overflow-x:auto;scrollbar-width:none}.sty button{flex:none;width:96px;font-size:14px}.sty canvas{width:100%;display:block;margin-bottom:6px;border:3px solid transparent}.sty [aria-pressed=true]{font-weight:700}.sty [aria-pressed=true] canvas{border-color:var(--ink)}
+#toast{position:fixed;left:50%;top:calc(66px + var(--st));transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:8px;padding:10px 18px;font-size:15px;font-weight:500;z-index:10;max-width:calc(100% - 32px);text-align:center}
+</style>
+<div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+<div id="toast" role="status" hidden></div>
+<input type="file" id="files" accept="image/*" multiple hidden>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
