@@ -6,6 +6,7 @@ const FORMATS = {
   '9:16': { h: 1920, name: 'Story' }, '1:1': { h: 1080, name: 'Square' },
 };
 const MAX_SLIDES = 20;
+const lum = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11) / 255; };
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rng = seed => { let s = 0; for (const c of String(seed)) s = (s * 31 + c.charCodeAt(0)) | 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
@@ -74,11 +75,14 @@ function preview(id) {
 const ready = ids => Promise.all([...new Set(ids)].map(id => { preview(id); return loading.get(id); }));
 
 /* ---------- photo adjustments, done per pixel because Safari lacks canvas filters ---------- */
-const ADJ = { bright: 0, contrast: 0, sat: 0, warm: 0, fade: 0, vig: 0 };
+const ADJ = { bright: 0, contrast: 0, sat: 0, warm: 0, fade: 0, vig: 0, grain: 0 };
+const pixelAdj = a => { const { vig, grain, ...rest } = a || {}; return rest; };
 const FILTERS = {
   None: {}, Dusk: { warm: 28, contrast: 8, fade: 12, sat: -8 }, Harbour: { warm: -24, contrast: 10, sat: -12 },
   Sunday: { bright: 10, warm: 16, fade: 22, contrast: -8 }, Mono: { sat: -100, contrast: 14 }, Newsprint: { sat: -100, contrast: 42, bright: 6 },
   Matte: { fade: 38, sat: -18, contrast: -6 }, Vivid: { sat: 34, contrast: 14 }, Kiosk: { warm: 36, sat: 18, vig: 40, contrast: 10 }, Overcast: { warm: -12, sat: -38, fade: 16 },
+  Disposable: { warm: 18, contrast: 18, sat: 14, grain: 45, vig: 34 }, 'Super 8': { warm: 30, fade: 26, sat: -14, grain: 60, vig: 45 }, 'Silver print': { sat: -100, contrast: 24, grain: 40, vig: 22 },
+  Minty: { warm: -30, bright: 8, sat: 10, fade: 10 }, Peach: { warm: 24, bright: 12, sat: 6, fade: 14, contrast: -6 }, 'Late show': { bright: -14, contrast: 26, sat: -10, warm: -16, vig: 50 },
 };
 const isAdj = a => a && Object.values(a).some(v => v);
 function applyAdj(src, a) {
@@ -98,12 +102,18 @@ function applyAdj(src, a) {
 }
 function editorImage(el) {
   const im = preview(el.img); if (!im || !isAdj(el.adj)) return im;
-  const { vig, ...rest } = el.adj; if (!isAdj(rest)) return im;
+  const rest = pixelAdj(el.adj); if (!isAdj(rest)) return im;
   const key = el.img + JSON.stringify(rest);
   if (!adjusted.has(key)) { if (adjusted.size > 40) adjusted.delete(adjusted.keys().next().value); adjusted.set(key, applyAdj(im, rest)); }
   return adjusted.get(key);
 }
 
+let noiseTile = null;
+function noise() { if (!noiseTile) { noiseTile = mkCanvas(256, 256); const g = noiseTile.getContext('2d'), d = g.createImageData(256, 256), r = rng('grain'); for (let i = 0; i < d.data.length; i += 4) { d.data[i] = d.data[i + 1] = d.data[i + 2] = r() > .5 ? 255 : 0; d.data[i + 3] = r() * 120; } g.putImageData(d, 0, 0); } return noiseTile; }
+const blurred = new Map();
+function blurOf(id) { // tiny copy of a photo, stretched over the background
+  if (!blurred.has(id)) { const im = preview(id); if (!im) return null; let c = im; for (const w of [80, 24, 10, 40, 160]) c = (() => { const q = mkCanvas(w, w), g = q.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, w); return q; })(); blurred.set(id, c); } return blurred.get(id);
+}
 /* ---------- fonts ---------- */
 const FONTS = [
   ['Instrument Sans', 600], ['Instrument Serif', 400], ['DM Serif Display', 400], ['Syne', 800], ['Bebas Neue', 400], ['Archivo Black', 400],
@@ -187,6 +197,7 @@ function drawLook(g, el, k) {
     const n = Math.max(3, Math.round(w / (p * .85))); for (let i = 0; i < n; i++) for (const yy of [y - p * .72, y + h + p * .28]) { rr(g, x + w * (i + .5) / n - p * .2, yy, p * .4, p * .44, p * .09); g.fill(); }
   }
 }
+const halves = new WeakMap(); // smaller copies, so scrolling stays quick when photos are drawn small
 function drawFrame(g, el, o) {
   const { w, h } = el, k = o.k;
   drawLook(g, el, k);
@@ -196,9 +207,11 @@ function drawFrame(g, el, o) {
   if (im) {
     const iw = im.naturalWidth || im.width, ih = im.naturalHeight || im.height, c = el.crop || {}, s = Math.max(w / iw, h / ih) * (c.s || 1);
     const dw = iw * s, dh = ih * s;
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(im, -dw / 2 + (c.x || 0) * (dw - w) / 2, -dh / 2 + (c.y || 0) * (dh - h) / 2, dw, dh);
+    let pic = im; if (!o.final && Math.max(dw, dh) * k < 420 && Math.max(iw, ih) > 460) { if (!halves.has(im)) halves.set(im, fit(im, 420)); pic = halves.get(im); }
+    g.imageSmoothingQuality = o.final ? 'high' : 'medium';
+    g.drawImage(pic, -dw / 2 + (c.x || 0) * (dw - w) / 2, -dh / 2 + (c.y || 0) * (dh - h) / 2, dw, dh);
     if (el.adj?.vig) { const gr = g.createRadialGradient(0, 0, Math.min(w, h) * .3, 0, 0, Math.hypot(w, h) / 2); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, `rgba(0,0,0,${el.adj.vig / 130})`); g.fillStyle = gr; g.fillRect(-w / 2, -h / 2, w, h); }
+    if (el.adj?.grain) { g.save(); g.globalAlpha *= el.adj.grain / 240; g.fillStyle = g.createPattern(noise(), 'repeat'); g.scale(1.6, 1.6); g.fillRect(-w / 3.2, -h / 3.2, w / 1.6, h / 1.6); g.restore(); }
   } else if (!o.final) {
     g.fillStyle = '#c4c3c8'; g.fillRect(-w / 2, -h / 2, w, h);
     if (!el.img) {
@@ -210,15 +223,21 @@ function drawFrame(g, el, o) {
   if (el.bw) { maskPath(g, el); g.lineWidth = el.bw; g.strokeStyle = el.bc || '#fff'; g.stroke(); }
   if (el.tape) { g.save(); g.translate(0, -h / 2 - (el.look && el.look !== 'none' ? Math.min(w, h) * .06 : 0)); g.rotate(-.05); const tw = Math.min(w * .42, 230); g.globalAlpha *= .8; g.fillStyle = el.tc || '#e6d6a8'; g.scale(tw / 100, tw * .3 / 100); g.translate(-50, -50); g.fill(SHAPES.tape.path); g.restore(); }
 }
-function drawText(g, el) {
+const TEXT_FX = { '': 'Plain', shadow: 'Shadow', outline: 'Outline', hollow: 'Hollow', block: 'Block' };
+function drawText(g, el, k = 1) {
   const lines = layoutText(el), lh = el.size * (el.lh || 1.1), ls = (el.ls || 0) * el.size;
   g.font = fontCss(el.font, el.size); g.textBaseline = 'middle'; g.textAlign = 'left';
   lines.forEach((s, i) => {
     const lw = lineW(g, s, ls), y = -el.h / 2 + lh * (i + .5);
     let x = el.align === 'left' ? -el.w / 2 : el.align === 'right' ? el.w / 2 - lw : -lw / 2;
     if (el.bg && s) { g.fillStyle = el.bg; rr(g, x - el.size * .28, y - lh / 2 - el.size * .06, lw + el.size * .56, lh + el.size * .12, el.size * .18); g.fill(); }
-    g.fillStyle = el.c;
-    if (!ls) g.fillText(s, x, y); else for (const ch of s) { g.fillText(ch, x, y); x += g.measureText(ch).width + ls; }
+    const alt = lum(el.c) > .5 ? '#131313' : '#ffffff', run = (how, dx = 0) => { let q = x + dx; if (!ls) g[how](s, q, y + dx); else for (const ch of s) { g[how](ch, q, y + dx); q += g.measureText(ch).width + ls; } };
+    g.lineJoin = 'round'; g.fillStyle = el.c;
+    if (el.fx === 'hollow') { g.strokeStyle = el.c; g.lineWidth = Math.max(2, el.size * .025); run('strokeText'); return; }
+    if (el.fx === 'outline') { g.strokeStyle = alt; g.lineWidth = el.size * .14; run('strokeText'); }
+    if (el.fx === 'block') { g.fillStyle = alt; run('fillText', el.size * .055); g.fillStyle = el.c; }
+    if (el.fx === 'shadow') { g.shadowColor = 'rgba(0,0,0,.55)'; g.shadowBlur = el.size * .16 * k; g.shadowOffsetY = el.size * .05 * k; }
+    run('fillText'); noShadow(g);
   });
 }
 function drawShape(g, el) {
@@ -233,8 +252,13 @@ function drawShape(g, el) {
     g.strokeStyle = el.c; g.lineWidth = el.sw || s.s * Math.min(el.w, el.kind === 'line' ? 200 : el.h) / 100; g.lineCap = g.lineJoin = 'round'; g.stroke(m);
   } else { g.scale(el.w / 100, el.h / 100); g.translate(-50, -50); g.fillStyle = el.c; g.fill(s.path); }
 }
-function drawBg(g, b, x, h) {
+function drawBg(g, b, x, h, p, i) {
   g.fillStyle = b.c; g.fillRect(x, 0, SW, h);
+  if (b.c2) { const q = g.createLinearGradient(0, 0, 0, h); q.addColorStop(0, b.c); q.addColorStop(1, b.c2); g.fillStyle = q; g.fillRect(x, 0, SW, h); }
+  if (b.p === 'blur') { // one photo runs behind every slide, or each slide uses its own
+    const n = p.slides.length, whole = p.slides.every(s => s.p === 'blur'), f = p.els.find(e => e.img && !e.hide && (whole || slideOf(e, n) === i)), im = f && blurOf(f.img);
+    if (im) { g.imageSmoothingQuality = 'high'; if (whole) { const w = im.width / n; g.drawImage(im, i * w, 0, w, im.height, x, 0, SW, h); } else g.drawImage(im, x, 0, SW, h); g.fillStyle = 'rgba(0,0,0,.16)'; g.fillRect(x, 0, SW, h); }
+  }
   if (b.p === 'grid' || b.p === 'dots' || b.p === 'lines') {
     const n = 54; g.fillStyle = b.pc || 'rgba(60,70,90,.16)';
     if (b.p === 'dots') { g.beginPath(); for (let i = n / 2; i < SW; i += n) for (let j = n / 2; j < h; j += n) { g.moveTo(x + i + 3, j); g.arc(x + i, j, 3, 0, 7); } g.fill(); }
@@ -245,14 +269,14 @@ function drawBg(g, b, x, h) {
 /* k is export pixels to canvas pixels: shadows ignore the canvas transform, so they need it. */
 function draw(g, p, o) {
   const H = FORMATS[p.format].h, x0 = o.x0 ?? 0, x1 = o.x1 ?? p.slides.length * SW;
-  p.slides.forEach((b, i) => { if ((i + 1) * SW > x0 && i * SW < x1) drawBg(g, b, i * SW, H); });
+  p.slides.forEach((b, i) => { if ((i + 1) * SW > x0 && i * SW < x1) drawBg(g, b, i * SW, H, p, i); });
   g.save(); g.beginPath(); g.rect(0, 0, p.slides.length * SW, H); g.clip();
   for (const el of p.els) {
     if (el.hide) continue;
     const R = Math.hypot(el.w, el.h) * .72 + 60, cx = el.x + el.w / 2, cy = el.y + el.h / 2;
     if (cx + R < x0 || cx - R > x1) continue;
     g.save(); g.translate(cx, cy); g.rotate((el.r || 0) * Math.PI / 180); g.globalAlpha = el.o ?? 1;
-    if (el.type === 'frame') drawFrame(g, el, o); else if (el.type === 'text') drawText(g, el); else drawShape(g, el);
+    if (el.type === 'frame') drawFrame(g, el, o); else if (el.type === 'text') drawText(g, el, o.k); else drawShape(g, el);
     g.restore();
   }
   g.restore();
@@ -267,15 +291,30 @@ function thumb(p, slide, width, n = 1) {
 const full = new Map();
 async function renderSlide(p, i, type) {
   const H = FORMATS[p.format].h, x0 = i * SW, need = new Map();
-  for (const el of p.els) if (el.type === 'frame' && el.img && !el.hide) { const R = Math.hypot(el.w, el.h) / 2, cx = el.x + el.w / 2; if (cx + R > x0 && cx - R < x0 + SW) { const { vig, ...a } = el.adj || {}; need.set(el.img + (isAdj(a) ? JSON.stringify(a) : ''), [el.img, a]); } }
+  for (const el of p.els) if (el.type === 'frame' && el.img && !el.hide) { const R = Math.hypot(el.w, el.h) / 2, cx = el.x + el.w / 2; if (cx + R > x0 && cx - R < x0 + SW) { const a = pixelAdj(el.adj); need.set(el.img + (isAdj(a) ? JSON.stringify(a) : ''), [el.img, a]); } }
   for (const key of [...full.keys()]) if (!need.has(key)) full.delete(key);
   for (const [key, [id, a]] of need) if (!full.has(key)) {
     let im; if (id.startsWith('sample')) im = preview(id); else { const r = await store.get('images', id); if (!r) throw new Error('A photo is missing from this device'); im = await loadBlob(r.full); }
     full.set(key, isAdj(a) ? applyAdj(im, a) : im);
   }
+  if (p.slides.some(s => s.p === 'blur')) await ready(p.els.filter(e => e.img).map(e => e.img));
   const c = mkCanvas(SW, H), g = c.getContext('2d'); g.translate(-x0, 0);
-  draw(g, p, { k: 1, final: true, x0, x1: x0 + SW, image: el => { const { vig, ...a } = el.adj || {}; return full.get(el.img + (isAdj(a) ? JSON.stringify(a) : '')); } });
+  draw(g, p, { k: 1, final: true, x0, x1: x0 + SW, image: el => { const a = pixelAdj(el.adj); return full.get(el.img + (isAdj(a) ? JSON.stringify(a) : '')); } });
   const b = await toBlob(c, type, .95); c.width = 0; return b;
+}
+
+/* ---------- backup files ---------- */
+const asData = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
+async function packProject(p) {
+  const images = {}; for (const id of new Set(p.els.filter(e => e.img && !e.img.startsWith('sample')).map(e => e.img))) { const r = await store.get('images', id); if (r) images[id] = { w: r.w, h: r.h, full: await asData(r.full) }; }
+  const { auto, ...rest } = p; return new Blob([JSON.stringify({ app: 'swipely', version: 1, project: rest, images })], { type: 'application/json' });
+}
+async function unpackProject(file) {
+  const d = JSON.parse(await file.text()), q = d.project; if (d.app !== 'swipely' || !FORMATS[q?.format] || !Array.isArray(q.slides) || !Array.isArray(q.els) || !q.slides.length || q.slides.length > MAX_SLIDES) throw new Error('not a backup');
+  const ids = {}, hex = (c, f) => /^#[0-9a-f]{6}$/i.test(c) ? c : f;
+  for (const [old, im] of Object.entries(d.images || {})) { if (!/^data:image\/(jpeg|png|webp);base64,/.test(im.full)) continue; const raw = atob(im.full.split(',')[1]), u = Uint8Array.from(raw, c => c.charCodeAt(0)); ids[old] = (await importPhoto(new Blob([u], { type: im.full.slice(5, im.full.indexOf(';')) }))).id; }
+  const els = q.els.filter(e => ['frame', 'text', 'shape'].includes(e.type) && [e.x, e.y, e.w, e.h].every(Number.isFinite)).map(e => { const o = { ...e, id: uid() }; if (o.type === 'frame' && !String(o.img).startsWith('sample')) { if (ids[o.img]) o.img = ids[o.img]; else delete o.img; } if (o.type !== 'frame') o.c = hex(o.c, '#131313'); if (o.bg) o.bg = hex(o.bg, ''); return o; });
+  return newProject(q.format, q.slides.map(s => ({ ...s, c: hex(s.c, '#ffffff'), c2: s.c2 && hex(s.c2, '') })), els, String(q.name || 'Restored').slice(0, 60));
 }
 
 /* ---------- project helpers ---------- */
@@ -291,6 +330,10 @@ function readingOrder(p) {
     for (const e of a) { const r = rows[rows.length - 1]; if (r && e.y < r[0].y + r[0].h * .4) r.push(e); else rows.push([e]); }
     return rows.flatMap(r => r.sort((m, n) => m.x - n.x));
   });
+}
+function reshape(p, f) { // move everything to another slide shape without squashing text or stickers
+  const r = FORMATS[f].h / FORMATS[p.format].h, was = FORMATS[p.format].h; p.format = f;
+  for (const e of p.els) { const cy = (e.y + e.h / 2) * r; if (e.type === 'frame' && e.mask !== 'oval') e.h *= r; else if (r < 1 && e.type !== 'text' && e.h < was * .9) { const cx = e.x + e.w / 2; e.w *= r; e.h *= r; e.x = cx - e.w / 2; } else if (e.type === 'text' && r < 1) { const cx = e.x + e.w / 2; e.size *= r; e.w *= r; e.x = cx - e.w / 2; layoutText(e); } e.y = cy - e.h / 2; }
 }
 const fillFrames = (frames, imgs) => { frames.forEach((f, i) => { if (imgs[i]) { f.img = imgs[i].id; delete f.crop; } }); return imgs.slice(frames.length); };
 
@@ -379,6 +422,22 @@ const TEMPLATES = [
   { n: 'Today, in four', cat: 'Stories', f: '9:16', make() {
     const e = [frame(80, 250, 440, 600), frame(560, 380, 440, 600), frame(80, 890, 440, 600), frame(560, 1020, 440, 600)]; ['8 am', 'noon', '5 pm', 'late'].forEach((t, i) => e.push(text(t, e[i].x, e[i].y + 610, 440, 44, { font: 'Instrument Serif', c: '#f5eee2' }))); e.splice(6, 0); return [bgs(1, '#354a3c'), e]; } },
   { n: 'Three on a wall', cat: 'Stories', f: '9:16', make() { return [bgs(1, '#d8cfc3', 'paper'), [frame(140, 270, 520, 480, { r: -5, look: 'instant', tape: 1 }), frame(450, 800, 500, 470, { r: 4, look: 'instant', tape: 1 }), frame(130, 1300, 420, 380, { r: -3, look: 'instant' }), text('lately', 600, 1480, 380, 170, { font: 'Reenie Beanie', r: -6 })]]; } },
+  { n: 'Cinema', cat: 'Stories', f: '9:16', make() {
+    const e = []; ['the night', 'the drive', 'the morning after'].forEach((t, s) => e.push(frame(s * SW, 560, 1080, 800, { adj: { ...ADJ, ...FILTERS['Super 8'] } }), text(t, s * SW + 90, 1420, 900, 62, { font: 'Instrument Serif', c: '#f3e9d2', align: 'center' }))); return [bgs(3, '#0b0a0a'), e]; } },
+  { n: 'Big date', cat: 'Stories', f: '9:16', make() {
+    const d = new Date(), e = [frame(120, 760, 840, 820)]; e.push(text(String(d.getDate()), 60, 230, 960, 640, { font: 'Bebas Neue', align: 'center', lh: .9, c: '#e9442e' }), text(MONTHS[d.getMonth()], 120, 1600, 840, 84, { font: 'DM Serif Display', c: '#e9442e', align: 'center' })); return [[{ c: '#f7c7d0' }], e]; } },
+  { n: 'Soft card', cat: 'Stories', f: '9:16', make() { return [bgs(1, '#4a4a4a', 'blur'), [frame(110, 420, 860, 1000, { rad: 44, sh: 60 }), text('right now', 110, 1450, 860, 74, { font: 'Instrument Serif', c: '#ffffff', align: 'center', fx: 'shadow' })]]; } },
+  { n: 'Top five', cat: 'Stories', f: '9:16', make() {
+    const e = [text('Top five', 80, 260, 920, 150, { font: 'Archivo Black', c: '#1c2a6b', ls: -.04 })]; for (let i = 0; i < 5; i++) { const y = 470 + i * 226; e.push(text(String(i + 1), 80, y + 8, 180, 190, { font: 'Archivo Black', c: '#1c2a6b', lh: 1 }), frame(270, y, 730, 204, { rad: 14 })); } return [[{ c: '#a9d4f5', c2: '#f4f0c9' }], e]; } },
+  { n: 'Film column', cat: 'Stories', f: '9:16', make() { const e = []; for (let i = 0; i < 4; i++) e.push(frame(250, 60 + i * 465, 580, 400, { look: 'film' })); return [bgs(1, '#e4572e'), e]; } },
+  { n: 'Two of us', cat: 'Stories', f: '9:16', make() { return [[{ c: '#f0a5a0', c2: '#6d3f73' }], [frame(90, 270, 620, 720, { mask: 'arch' }), frame(400, 860, 590, 700, { mask: 'arch', bw: 18, bc: '#f7d9c9' }), text('us two', 90, 1300, 330, 130, { font: 'Pinyon Script', c: '#ffffff' })]]; } },
+  { n: 'Before and after', cat: 'Grids', f: '4:5', make() { return [bgs(1, '#1f3d36'), [frame(50, 50, 480, 1130), frame(550, 50, 480, 1130), text('before', 50, 1210, 480, 60, { font: 'Syne', c: '#f3ede2', align: 'center' }), text('after', 550, 1210, 480, 60, { font: 'Syne', c: '#f3ede2', align: 'center' })]]; } },
+  { n: 'Golden hour', cat: 'Clean', f: '4:5', make() {
+    const e = [frame(150, 170, 780, 860, { rad: 390 }), frame(1000, 330, 640, 640, { mask: 'oval' }), frame(1760, 170, 900, 1010, { rad: 60 }), frame(2760, 250, 380, 380, { mask: 'oval' }), frame(2760, 720, 380, 460, { rad: 190 })]; e.push(text('golden hour', 150, 1080, 780, 120, { font: 'Yeseva One', c: '#7a2433', align: 'center' })); return [Array.from({ length: 3 }, () => ({ c: '#fbd37a', c2: '#f08a5d' })), e]; } },
+  { n: 'Tickets', cat: 'Travel', f: '4:5', make() {
+    const e = []; ['Out', 'About', 'Home'].forEach((t, s) => { const x = s * SW; e.push(shape('rect', x + 70, 130, 940, 1090, '#fffaf0'), frame(x + 110, 170, 860, 690), shape('line', x + 110, 890, 860, 24, '#b8a888', { sw: 5 }), text(t, x + 110, 930, 600, 190, { font: 'Bebas Neue', c: '#1d4d8f', lh: 1 }), text(`${YEAR}\nseat ${s + 1}A`, x + 720, 965, 250, 44, { font: 'Space Mono', c: '#1d4d8f', align: 'right', lh: 1.3 })); }); return [bgs(3, '#1d4d8f'), e]; } },
+  { n: 'Loud weekend', cat: 'Party', f: '4:5', make() {
+    const e = [frame(60, 60, 960, 760, { rad: 40 }), frame(1140, 200, 760, 950, { r: -3, look: 'print' }), frame(1800, 90, 560, 520, { r: 4, look: 'print' }), frame(1980, 660, 700, 560, { r: -2, look: 'print' }), frame(2700, 130, 470, 700, { r: 3, look: 'print' })]; e.push(text('LOUD', 40, 850, 1000, 420, { font: 'Bebas Neue', c: '#1b1035', align: 'center', lh: .95 }), shape('burst', 880, 720, 260, 260, '#ff4fa0', { r: 10 }), text('again?', 2690, 930, 500, 170, { font: 'Permanent Marker', c: '#1b1035', r: -6 })); return [[{ c: '#9be15d' }, { c: '#ff9f43' }, { c: '#9be15d' }], e]; } },
 ];
 TEMPLATES.forEach((t, i) => { t.id = 't' + i; });
 function buildTemplate(t) { const [s, e] = t.make(); return newProject(t.f, s, e, t.n); }

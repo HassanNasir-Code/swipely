@@ -44,14 +44,14 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const lazy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { lazy.unobserve(e.target); e.target.replaceWith(e.target.make()); } }), { root: $('home'), rootMargin: '500px' });
 const later = (ratio, make) => { const d = document.createElement('div'); d.className = 'ph'; d.style.aspectRatio = ratio; d.make = make; lazy.observe(d); return d; };
 const ratio = f => `${SW}/${FORMATS[f].h}`;
-let cat = 'All';
+let cat = 'All', mine = [];
 function drawTemplates() {
-  $('cats').innerHTML = ['All', ...new Set(TEMPLATES.map(t => t.cat))].map(c => `<button class="chip" aria-pressed="${c === cat}">${c}</button>`).join('');
+  $('cats').innerHTML = ['All', ...(mine.length ? ['Mine'] : []), ...new Set(TEMPLATES.map(t => t.cat))].map(c => `<button class="chip" aria-pressed="${c === cat}">${c}</button>`).join('');
   $('cats').querySelectorAll('button').forEach(b => b.onclick = () => { cat = b.textContent; drawTemplates(); });
-  $('grid').replaceChildren(...TEMPLATES.filter(t => cat === 'All' || t.cat === cat).map(t => {
-    const p = sampleProject(t), b = document.createElement('button'); b.className = 'card';
+  $('grid').replaceChildren(...[...mine, ...TEMPLATES].filter(t => cat === 'All' || t.cat === cat).map(t => {
+    const p = t.own || sampleProject(t), b = document.createElement('button'); b.className = 'card';
     b.append(later(ratio(t.f), () => thumb(p, 0, 190)));
-    b.insertAdjacentHTML('beforeend', `<strong>${t.n}</strong><small>${plural(p.els.filter(e => e.type === 'frame').length, 'photo')}, ${plural(p.slides.length, 'slide')}</small>`);
+    b.insertAdjacentHTML('beforeend', `<strong>${esc(t.n)}</strong><small>${plural(p.els.filter(e => e.type === 'frame').length, 'photo')}, ${plural(p.slides.length, 'slide')}</small>`);
     b.onclick = () => peek(t, p); return b;
   }));
 }
@@ -60,10 +60,18 @@ function peek(t, p) {
   $('peek').hidden = false;
   $('peekS').replaceChildren(...p.slides.map((_, i) => { const d = document.createElement('div'); d.append(thumb(p, i, 380)); return d; }));
   $('peekS').scrollLeft = 0; pips($('peek'));
-  $('use').onclick = () => { openEditor(buildTemplate(t)); $('peek').hidden = true; pick(imgs => place(imgs)); };
+  $('use').onclick = () => { openEditor(t.own ? fromOwn(t.own) : buildTemplate(t)); $('peek').hidden = true; pick(imgs => place(imgs)); };
+  $('drop').hidden = !t.own; $('drop').onclick = () => sheet(`Delete "${t.n}"?`, 'Projects you made from this template stay.', [['Delete template', async () => { await store.del('projects', t.own.id); $('peek').hidden = true; cat = 'All'; drawRecent(); }], ['Keep it']]);
 }
+const fromOwn = o => { const p = structuredClone(o); delete p.tpl; p.els.forEach(e => { e.id = uid(); }); return Object.assign(p, { id: uid(), made: Date.now(), at: Date.now() }); };
+async function saveAsTemplate(p) {
+  const t = structuredClone(p); delete t.auto; t.els.forEach(e => { delete e.img; delete e.crop; }); Object.assign(t, { id: uid(), tpl: 1, at: Date.now() });
+  try { await store.put('projects', t); toast('Saved to Templates, under Mine'); } catch { toast('The template did not save. This device may be out of space.', 5000); } drawRecent();
+}
+async function backUp(p) { toast('Making the backup', 0); try { await give((p.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'project') + '-backup.json', await packProject(p)); toast('Backup saved'); } catch (e) { failed(e); } }
 async function drawRecent() {
   let ps = []; try { ps = (await store.all('projects')).sort((a, b) => b.at - a.at); } catch {}
+  mine = ps.filter(p => p.tpl).map(p => ({ n: p.name, cat: 'Mine', f: p.format, own: p })); ps = ps.filter(p => !p.tpl); drawTemplates();
   $('recentBox').hidden = !ps.length;
   await ready(ps.slice(0, 12).flatMap(p => p.els.filter(e => e.img && e.x < SW).map(e => e.img)));
   $('recent').replaceChildren(...ps.map(p => {
@@ -74,6 +82,7 @@ async function drawRecent() {
     d.children[1].onclick = () => sheet(p.name, '', [
       ['Rename', () => { rename(p); return false; }],
       ['Duplicate', async () => { await store.put('projects', { ...structuredClone(p), id: uid(), name: p.name + ' copy', at: Date.now() }); drawRecent(); }],
+      ['Save as template', () => { saveAsTemplate(p); }], ['Save a backup file', () => { backUp(p); }],
       ['Delete', () => { sheet(`Delete "${p.name}"?`, 'You cannot undo this.', [['Delete project', async () => { await store.del('projects', p.id); drawRecent(); }], ['Keep it']]); return false; }],
     ]);
     return d;
@@ -84,6 +93,8 @@ function rename(p) {
 }
 const fmtHtml = on => `<div class="fmt">${Object.entries(FORMATS).map(([k, f]) => `<button data-f="${k}" aria-pressed="${k === on}"><i style="aspect-ratio:${SW}/${f.h}">${k}</i>${f.name}</button>`).join('')}</div>`;
 $('blank').onclick = () => { sheet('Choose a shape', '', [], fmtHtml()); $('sheet').querySelectorAll('.fmt button').forEach(b => b.onclick = () => { closeSheet(); openEditor(newProject(b.dataset.f, bgs(3, '#ffffff'))); }); };
+$('restore').onclick = () => { $('backup').value = ''; $('backup').click(); };
+$('backup').onchange = async () => { const f = $('backup').files[0]; if (!f) return; toast('Opening the backup', 0); try { const p = await unpackProject(f); toast(''); openEditor(p); } catch { toast('That file is not a Swipely backup.', 4500); } };
 $('go').onclick = () => pick(imgs => {
   let f = '4:5', st = 'Clean'; const seed = uid();
   const show = () => {
@@ -101,7 +112,7 @@ const cv = $('cv'), cx = cv.getContext('2d'), HH = () => FORMATS[P.format].h, to
 const get = id => P?.els.find(e => e.id === id), S = () => get(sel);
 const scale = () => Math.min((cw - 44) / SW, (ch - 36) / HH()) * V.z;
 const here = () => clamp(Math.floor(V.x / SW), 0, P.slides.length - 1);
-const snap = () => JSON.stringify({ slides: P.slides, els: P.els, auto: P.auto });
+const snap = () => JSON.stringify({ format: P.format, slides: P.slides, els: P.els, auto: P.auto });
 function commit(keepAuto) {
   if (!keepAuto) delete P.auto;
   const s = snap(); if (s === hist[hist.length - 1]) return; hist.push(s); if (hist.length > 61) hist.shift(); fut = []; P.at = Date.now();
@@ -147,6 +158,7 @@ function render() {
   for (let i = 1; i < P.slides.length; i++) { const x = Math.round(toS(i * SW, 0)[0]); g.setLineDash([5, 5]); g.lineWidth = 1; for (const [c, o] of [['#000a', 0], ['#fffc', 5]]) { g.strokeStyle = c; g.lineDashOffset = o; g.beginPath(); g.moveTo(x + .5, oy); g.lineTo(x + .5, oy + H * s); g.stroke(); } g.setLineDash([]); }
   g.fillStyle = '#131313'; g.font = '600 13px "Hanken Grotesk", sans-serif'; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; for (let i = 0; i < P.slides.length; i++) g.fillText(i + 1, toS(i * SW, 0)[0] + 1, oy - 5);
   if (P.slides.length < MAX_SLIDES) { const [x] = toS(total(), 0), y = oy + H * s / 2; g.fillStyle = '#131313'; g.beginPath(); g.arc(x + 34, y, 22, 0, 7); g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(x + 26, y); g.lineTo(x + 42, y); g.moveTo(x + 34, y - 8); g.lineTo(x + 34, y + 8); g.stroke(); }
+  if (P.format === '9:16' && sel) for (const [a, b, up] of [[0, SAFE, 1], [H - SAFE, H, 0]]) { const y0 = toS(0, a)[1], y1 = toS(0, b)[1], X0 = Math.max(0, ox), X1 = Math.min(cw, toS(total(), 0)[0]); g.fillStyle = 'rgba(43,60,255,.13)'; g.fillRect(X0, y0, X1 - X0, y1 - y0); g.fillStyle = '#2b3cff'; g.fillRect(X0, up ? y1 : y0, X1 - X0, 1.5); }
   g.strokeStyle = '#2b3cff'; g.lineWidth = 1.5; for (const q of guides) { g.beginPath(); if (q.x != null) { const x = toS(q.x, 0)[0]; g.moveTo(x, oy); g.lineTo(x, oy + H * s); } else { const y = toS(0, q.y)[1]; g.moveTo(0, y); g.lineTo(cw, y); } g.stroke(); }
   const e = S(); $('mini').hidden = !e || crop || !!swap || mode === 'move' || mode === 'pinch' || mode === 'handle';
   if (e) {
@@ -158,7 +170,7 @@ function render() {
       else { g.arc(h.x, h.y, h.hx && h.hy ? 7.5 : 5.5, 0, 7); g.fill(); }
       g.shadowBlur = 0;
     }
-    if (!$('mini').hidden) { const R = Math.max(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => -rot(a * e.w / 2, b * e.h / 2, rad(e))[1])) * s, w = 222; let y = my - R - 60; if (y < 6) y = Math.min(ch - 52, my + R + 58) ; $('mini').style.cssText = `left:${clamp(mx - w / 2, 6, Math.max(6, cw - w - 6))}px;top:${Math.max(6, y)}px`; }
+    if (!$('mini').hidden) { const R = Math.max(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => -rot(a * e.w / 2, b * e.h / 2, rad(e))[1])) * s, w = 222; let y = my - R - 60; if (y < 6) y = my + R + 58 < ch - 50 ? my + R + 58 : 6; $('mini').style.cssText = `left:${clamp(mx - w / 2, 6, Math.max(6, cw - w - 6))}px;top:${Math.max(6, y)}px`; }
   }
   $('where').textContent = swap ? 'Tap the photo to swap with' : `Slide ${here() + 1} of ${P.slides.length}`;
 }
@@ -306,13 +318,12 @@ $('words').oninput = () => { const e = S(); if (e) { e.t = $('words').value; lay
 function finishText() { $('write').hidden = true; $('words').blur(); fresh = false; const e = S(); if (e && !e.t.trim()) remove(); else commit(); }
 $('wrote').onclick = finishText;
 function addText() { const e = text('Your words', here() * SW + 140, HH() / 2 - 80, 800, 120, { font: 'Instrument Serif', align: 'center', c: lum(P.slides[here()].c) > .5 ? '#1b1a19' : '#ffffff' }); P.els.push(e); sel = e.id; fresh = true; openTool(null); sync(); editText(); }
-const lum = c => { const n = parseInt(c.slice(1), 16); return ((n >> 16) * .3 + (n >> 8 & 255) * .59 + (n & 255) * .11) / 255; };
 
 /* ---------- toolbars and panels ---------- */
 const MAIN = [['photos', 'photo', 'Photos'], ['text', 'text', 'Text'], ['stickers', 'sticker', 'Stickers'], ['bg', 'bg', 'Background'], ['slides', 'slides', 'Slides'], ['layers', 'layers', 'Layers']];
 const FOR = {
   frame: [['replace', 'replace', 'Replace'], ['crop', 'crop', 'Crop'], ['swap', 'swap', 'Swap'], ['look', 'look', 'Frame'], ['filters', 'photo', 'Filters'], ['adjust', 'adjust', 'Adjust'], ['off', 'x', 'Done']],
-  text: [['edit', 'pen', 'Edit'], ['font', 'text', 'Font'], ['color', 'color', 'Colour'], ['spacing', 'size', 'Spacing'], ['off', 'x', 'Done']],
+  text: [['edit', 'pen', 'Edit'], ['font', 'text', 'Font'], ['effect', 'look', 'Effect'], ['color', 'color', 'Colour'], ['spacing', 'size', 'Spacing'], ['off', 'x', 'Done']],
   shape: [['color', 'color', 'Colour'], ['spacing', 'adjust', 'Opacity'], ['off', 'x', 'Done']],
 };
 function sync() {
@@ -350,13 +361,14 @@ function openTool(k, keep) {
   }
   if (k === 'bg') {
     const i = here(), b = P.slides[i], set = o => (bgAll ? P.slides : [P.slides[here()]]).forEach(s => Object.assign(s, o));
-    el.innerHTML = chips('who', [['all', 'All slides'], ['one', 'This slide']], bgAll ? 'all' : 'one') + `<h3>Colour</h3>${swatches(b.c)}<h3>Pattern</h3>` + chips('pat', [['', 'Plain'], ['paper', 'Paper'], ['grid', 'Grid'], ['lines', 'Lines'], ['dots', 'Dots']], b.p || '');
-    all('.who button', x => { bgAll = x.dataset.v === 'all'; again(); }); colours(0, c => set({ c, pc: lum(c) > .5 ? 'rgba(60,70,90,.18)' : 'rgba(255,255,255,.16)' })); all('.pat button', x => { set({ p: x.dataset.v }); commit(); again(); });
+    el.innerHTML = chips('who', [['all', 'All slides'], ['one', 'This slide']], bgAll ? 'all' : 'one') + `<h3>Colour</h3>${swatches(b.c)}<h3>Pattern</h3>` + chips('pat', [['', 'Plain'], ['paper', 'Paper'], ['grid', 'Grid'], ['lines', 'Lines'], ['dots', 'Dots'], ['blur', 'Blurred photo']], b.p || '') + `<h3>Fade to a second colour</h3>${swatches(b.c2 || '', true)}`;
+    all('.who button', x => { bgAll = x.dataset.v === 'all'; again(); }); colours(0, c => set({ c, pc: lum(c) > .5 ? 'rgba(60,70,90,.18)' : 'rgba(255,255,255,.16)' })); colours(1, c => set({ c2: c })); all('.pat button', x => { set({ p: x.dataset.v }); commit(); again(); });
   }
   if (k === 'slides') {
-    const n = P.slides.length, i = here(), ks = [...P.slides.keys()], full = n >= MAX_SLIDES; el.innerHTML = `<div class="row" id="strip"></div><div class="row" style="margin-top:10px">${[['add', 'Add', full], ['dup', 'Duplicate', full], ['left', 'Move left', !i], ['right', 'Move right', i === n - 1], ['del', 'Delete', n < 2]].map(([v, t, d]) => `<button class="chip" data-v="${v}" ${d ? 'disabled style="opacity:.4"' : ''}>${t}</button>`).join('')}</div>`;
+    const n = P.slides.length, i = here(), ks = [...P.slides.keys()], full = n >= MAX_SLIDES; el.innerHTML = `<div class="row" id="strip"></div><div class="row" style="margin-top:10px">${[['add', 'Add', full], ['dup', 'Duplicate', full], ['left', 'Move left', !i], ['right', 'Move right', i === n - 1], ['del', 'Delete', n < 2]].map(([v, t, d]) => `<button class="chip" data-v="${v}" ${d ? 'disabled style="opacity:.4"' : ''}>${t}</button>`).join('')}</div><h3 style="margin-top:14px">Shape</h3>${chips('shp', Object.entries(FORMATS).map(([f, x]) => [f, `${x.name} ${f}`]), P.format)}`;
     ks.forEach(j => { const b = document.createElement('button'); b.className = 'sld'; b.setAttribute('aria-pressed', j === i); b.setAttribute('aria-label', `Slide ${j + 1}`); const c = thumb(P, j, 58); c.style.width = '58px'; b.append(c); b.onclick = () => { V.x = (j + .5) * SW; again(); paint(); }; $('strip').append(b); });
-    all('.chip', b => { const v = b.dataset.v, a = [...ks]; if (v === 'add') a.splice(i + 1, 0, null); if (v === 'dup') a.splice(i + 1, 0, i); if (v === 'del') a.splice(i, 1); const to = v === 'left' ? i - 1 : v === 'right' ? i + 1 : v === 'del' ? Math.max(0, i - 1) : i + 1; if (v === 'left' || v === 'right') a.splice(to, 0, a.splice(i, 1)[0]); V.x = (to + .5) * SW; reorder(a); });
+    all('.shp .chip', b => { if (b.dataset.v === P.format) return; reshape(P, b.dataset.v); V.z = 1; commit(); again(); });
+    el.querySelectorAll('.row:not(.shp) > .chip').forEach(b => b.onclick = () => { const v = b.dataset.v, a = [...ks]; if (v === 'add') a.splice(i + 1, 0, null); if (v === 'dup') a.splice(i + 1, 0, i); if (v === 'del') a.splice(i, 1); const to = v === 'left' ? i - 1 : v === 'right' ? i + 1 : v === 'del' ? Math.max(0, i - 1) : i + 1; if (v === 'left' || v === 'right') a.splice(to, 0, a.splice(i, 1)[0]); V.x = (to + .5) * SW; reorder(a); });
   }
   if (k === 'layers') {
     const a = here() * SW, L = P.els.filter(x => x.x < a + SW && x.x + x.w > a).reverse();
@@ -369,19 +381,22 @@ function openTool(k, keep) {
     all('.chip', b => { if (b.dataset.v === 'reset') { delete e.crop; commit(); again(); } else { crop = false; openTool(null); } });
   }
   if (k === 'look' && e) {
-    el.innerHTML = chips('lk', [['', 'Plain'], ['instant', 'Instant'], ['print', 'Print'], ['torn', 'Torn'], ['stamp', 'Stamp'], ['film', 'Film']], e.look || '') + '<h3>Shape</h3>' + chips('mk', [['', 'Rectangle'], ['arch', 'Arch'], ['oval', 'Oval'], ['tape', e.tape ? 'Remove tape' : 'Add tape']], e.mask || '') + slider('rad', 'Corners', e.rad || 0, 0, 200) + slider('bw', 'Border', e.bw || 0, 0, 60) + slider('sh', 'Shadow', e.sh || 0, 0, 100) + '<h3>Border colour</h3>' + swatches(e.bc || '#ffffff');
-    all('.lk button', b => { e.look = b.dataset.v; commit(); again(); }); all('.mk button', b => { if (b.dataset.v === 'tape') e.tape = e.tape ? 0 : 1; else e.mask = b.dataset.v; commit(); again(); }); ranges((q, v) => { e[q] = v; }); colours(0, c => { e.bc = c; });
+    el.innerHTML = chips('lk', [['', 'Plain'], ['instant', 'Instant'], ['print', 'Print'], ['torn', 'Torn'], ['stamp', 'Stamp'], ['film', 'Film']], e.look || '') + '<h3>Shape</h3>' + chips('mk', [['', 'Rectangle'], ['arch', 'Arch'], ['oval', 'Oval'], ['tape', e.tape ? 'Remove tape' : 'Add tape'], ['fill', 'Fill the slide']], e.mask || '') + slider('rad', 'Corners', e.rad || 0, 0, 200) + slider('bw', 'Border', e.bw || 0, 0, 60) + slider('sh', 'Shadow', e.sh || 0, 0, 100) + '<h3>Border colour</h3>' + swatches(e.bc || '#ffffff');
+    all('.lk button', b => { e.look = b.dataset.v; commit(); again(); }); all('.mk button', b => { if (b.dataset.v === 'tape') e.tape = e.tape ? 0 : 1; else if (b.dataset.v === 'fill') Object.assign(e, { x: slideOf(e, P.slides.length) * SW, y: 0, w: SW, h: HH(), r: 0 }); else e.mask = b.dataset.v; commit(); again(); }); ranges((q, v) => { e[q] = v; }); colours(0, c => { e.bc = c; });
   }
   if (k === 'filters' && e) {
-    const cur = JSON.stringify({ ...ADJ, ...e.adj }); el.innerHTML = '<div class="sty" style="padding-bottom:0"></div>'; const im = preview(e.img), sm = im && fit(im, 200);
-    for (const [n, f] of Object.entries(FILTERS)) { const b = document.createElement('button'), a = { ...ADJ, ...f }; b.setAttribute('aria-pressed', JSON.stringify(a) === cur); if (sm) { const c = applyAdj(sm, a), q = mkCanvas(144, 144), z = Math.max(144 / c.width, 144 / c.height); q.getContext('2d').drawImage(c, 72 - c.width * z / 2, 72 - c.height * z / 2, c.width * z, c.height * z); b.append(q); } b.append(n); b.onclick = () => { e.adj = a; commit(); const x = b.parentNode.scrollLeft; again(); el.querySelector('.sty').scrollLeft = x; }; el.firstChild.append(b); }
+    const cur = e.flt?.n || 'None', mix = (n, k) => Object.fromEntries(Object.keys(ADJ).map(q => [q, Math.round((FILTERS[n][q] || 0) * k / 100)])), im = preview(e.img), sm = im && fit(im, 200);
+    el.innerHTML = '<div class="sty" style="padding-bottom:6px"></div>' + (cur !== 'None' ? slider('k', 'Strength', e.flt.k, 10, 150) : '') + '<div class="row"><button class="chip">Use on every photo</button></div>';
+    for (const n of Object.keys(FILTERS)) { const b = document.createElement('button'); b.setAttribute('aria-pressed', n === cur); if (sm) { const c = applyAdj(sm, mix(n, 100)), q = mkCanvas(144, 144), z = Math.max(144 / c.width, 144 / c.height); q.getContext('2d').drawImage(c, 72 - c.width * z / 2, 72 - c.height * z / 2, c.width * z, c.height * z); b.append(q); } b.append(n); b.onclick = () => { e.flt = { n, k: 100 }; e.adj = mix(n, 100); commit(); const x = b.parentNode.scrollLeft; again(); el.querySelector('.sty').scrollLeft = x; }; el.firstChild.append(b); }
+    ranges((_, v) => { e.flt = { n: cur, k: v }; e.adj = mix(cur, v); }); all('.row .chip', () => { P.els.forEach(o => { if (o.type === 'frame') { o.adj = { ...ADJ, ...e.adj }; o.flt = e.flt && { ...e.flt }; } }); commit(); toast('Every photo now matches this one'); });
   }
   if (k === 'adjust' && e) {
-    const a = { ...ADJ, ...e.adj }; el.innerHTML = [['bright', 'Brightness', -60, 60], ['contrast', 'Contrast', -60, 60], ['sat', 'Colour', -100, 100], ['warm', 'Warmth', -60, 60], ['fade', 'Fade', 0, 70], ['vig', 'Vignette', 0, 100]].map(([q, n, x, y]) => slider(q, n, a[q], x, y)).join('') + '<div class="row"><button class="chip">Reset</button></div>';
-    ranges((q, v) => { e.adj = { ...ADJ, ...e.adj, [q]: v }; }); all('.chip', () => { delete e.adj; commit(); again(); });
+    const a = { ...ADJ, ...e.adj }; el.innerHTML = [['bright', 'Brightness', -60, 60], ['contrast', 'Contrast', -60, 60], ['sat', 'Colour', -100, 100], ['warm', 'Warmth', -60, 60], ['fade', 'Fade', 0, 70], ['vig', 'Vignette', 0, 100], ['grain', 'Grain', 0, 100]].map(([q, n, x, y]) => slider(q, n, a[q], x, y)).join('') + '<div class="row"><button class="chip" data-v="reset">Reset</button><button class="chip" data-v="all">Use on every photo</button></div>';
+    ranges((q, v) => { e.adj = { ...ADJ, ...e.adj, [q]: v }; }); all('.chip', b => { if (b.dataset.v === 'all') { P.els.forEach(o => { if (o.type === 'frame') o.adj = { ...ADJ, ...e.adj }; }); toast('Every photo now matches this one'); } else { delete e.adj; delete e.flt; } commit(); again(); });
   }
   if (k === 'font' && e) { el.innerHTML = `<div class="row fn">${FONTS.map(([f, w]) => `<button class="chip" data-v="${f}" aria-pressed="${f === e.font}" style="font:${w} 21px '${f}',sans-serif">${f}</button>`).join('')}</div>`; all('button', b => { e.font = b.dataset.v; layoutText(e); commit(); again(); }); }
   if (k === 'color' && e) { el.innerHTML = '<h3>Colour</h3>' + swatches(e.c) + (e.type === 'text' ? '<h3>Highlight</h3>' + swatches(e.bg || '', true) : ''); colours(0, c => { e.c = c; }); if (e.type === 'text') colours(1, c => { e.bg = c; }); }
+  if (k === 'effect' && e) { el.innerHTML = chips('fx', Object.entries(TEXT_FX), e.fx || ''); all('.fx button', b => { e.fx = b.dataset.v; commit(); again(); }); }
   if (k === 'spacing' && e) {
     const t = e.type === 'text'; el.innerHTML = (t ? chips('al', [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']], e.align) + slider('size', 'Size', Math.round(e.size), 16, 600) + slider('ls', 'Letters', e.ls || 0, -.1, .5, .01) + slider('lh', 'Lines', e.lh || 1.1, .7, 2, .05) : '') + slider('o', 'Opacity', e.o ?? 1, .1, 1, .05);
     ranges((q, v) => { e[q] = v; if (t) layoutText(e); }); all('.al button', b => { e.align = b.dataset.v; commit(); again(); });
@@ -392,7 +407,8 @@ function openTool(k, keep) {
 /* ---------- export ---------- */
 let outRun = 0, slidesOut = [], type = 'image/jpeg', dl = null;
 window.claude?.use?.('downloads').then(d => { dl = d; }).catch(() => {});
-$('done').onclick = () => { const n = empties().length; sel = null; openTool(null); if (n) sheet(`${plural(n, 'empty frame')} left`, 'Exported slides leave empty frames out.', [['Export anyway', () => { exportAll(); }], ['Fill them', () => pick(i => place(i))]]); else exportAll(); };
+$('done').onclick = () => { const n = empties().length; sel = null; openTool(null); if (n) sheet(`${plural(n, 'empty frame')} left`, 'Exported slides leave empty frames out.', [['Export anyway', () => { where(); return false; }], ['Fill them', () => pick(i => place(i))]]); else where(); };
+const where = () => sheet('Where is it going?', 'A Story shows one picture or video at a time, so Swipely can scroll the carousel for you.', [['Story video', () => { openStory('video'); }], ['Story pictures', () => { openStory('pictures'); }], ['Carousel post', () => { exportAll(); }]]);
 async function exportAll() {
   const run = ++outRun, p = structuredClone(P), H = FORMATS[p.format].h; slidesOut = []; save();
   $('out').hidden = false; $('save').disabled = $('zip').disabled = true; $('outName').textContent = p.name;
@@ -418,12 +434,13 @@ async function give(name, blob) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
 const failed = e => { const c = e?.code; toast(c === 'declined' ? 'You stopped the export' : c === 'rate_limited' ? 'Too many exports at once. Wait a few seconds, then try again.' : 'This app cannot export files here. Hold a slide to save it.', 5000); };
-$('save').onclick = async () => {
-  const L = chosen(), files = L.map(o => new File([o.blob], o.name, { type: o.blob.type }));
+$('save').onclick = () => handOver(chosen(), $('save'), ask);
+async function handOver(L, btn, after) {
+  const files = L.map(o => new File([o.blob], o.name, { type: o.blob.type }));
   if (window.top === window && navigator.canShare?.({ files })) { try { await navigator.share({ files }); } catch (e) { if (e.name !== 'AbortError') toast('The share menu did not open. Hold a slide to save it.', 4500); } return; }
-  $('save').disabled = true; let i = 0;
-  try { for (const o of L) { if (L.length > 1) toast(`Exporting ${++i} of ${L.length}`, 0); await give(o.name, o.blob); } toast('Exported'); } catch (e) { failed(e); } ask();
-};
+  btn.disabled = true; let i = 0;
+  try { for (const o of L) { if (L.length > 1) toast(`Exporting ${++i} of ${L.length}`, 0); await give(o.name, o.blob); } toast('Exported'); } catch (e) { failed(e); } after();
+}
 $('zip').onclick = async () => { $('zip').disabled = true; try { await give(chosen()[0].name.replace(/-\d+\.\w+$/, '') + '.zip', await zip(chosen())); toast('Exported'); } catch (e) { failed(e); } ask(); };
 async function zip(list) { // photos are already compressed, so files are stored as they are
   const T = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; }), parts = [], dir = []; let at = 0;
@@ -436,6 +453,54 @@ async function zip(list) { // photos are already compressed, so files are stored
   }
   const size = dir.reduce((a, x) => a + x.byteLength, 0), z = new DataView(new ArrayBuffer(22)); z.setUint32(0, 0x06054b50, true); z.setUint16(8, list.length, true); z.setUint16(10, list.length, true); z.setUint32(12, size, true); z.setUint32(16, at, true);
   return new Blob([...parts, ...dir, z], { type: 'application/zip' });
+}
+
+/* ---------- story screen ---------- */
+let SO = { ...STORY0 }, storyKind = 'video', SP = null, storyRaf = 0, storyRun = 0, paused = false, clock = 0, lows = [], lowSofts = [], made = null;
+try { SO = { ...STORY0, ...JSON.parse(localStorage.getItem('swipely-story') || '{}') }; if (!MOTIONS[SO.motion]) SO.motion = 'swipe'; } catch {}
+const sg = $('sv').getContext('2d');
+function openStory(kind) {
+  storyKind = kind; SP = structuredClone(P); save(); storyRun++; paused = matchMedia('(prefers-reduced-motion:reduce)').matches; clock = 0;
+  lows = SP.slides.map((_, i) => thumb({ ...SP, els: SP.els.filter(e => e.type !== 'frame' || e.img) }, i, 270)); lowSofts = lows.map(soften);
+  $('story').hidden = false; $('storyName').textContent = kind === 'video' ? 'Story video' : 'Story pictures'; dropMade(); storyPanel(); let last = 0;
+  const tick = now => { if ($('story').hidden || made) return; if (!paused && last) clock += (now - last) / 1000; last = now; const n = SP.slides.length, len = storyLength(n, SO), c = $('sv'); sg.setTransform(c.width / SX, 0, 0, c.width / SX, 0, 0);
+    drawStory(sg, SP, SO, (clock % (len + .7)) / len > 1 ? 1 : (clock % (len + .7)) / len, i => lows[i], i => lowSofts[i], storyKind === 'video' ? null : Math.floor(clock / 1.4) % n); storyRaf = requestAnimationFrame(tick); };
+  cancelAnimationFrame(storyRaf); storyRaf = requestAnimationFrame(tick);
+}
+$('sv').onclick = () => { paused = !paused; };
+$('storyBack').innerHTML = ic('back'); $('storyBack').onclick = () => { storyRun++; if (made) { dropMade(); openStory(storyKind); } else { $('story').hidden = true; } };
+function dropMade() { made?.forEach(m => URL.revokeObjectURL(m.url)); made = null; $('storyOut').replaceChildren(); $('storyOut').hidden = true; $('sv').hidden = false; $('storyOpts').hidden = false; $('storyDo').disabled = false; }
+function storyPanel() {
+  const vid = storyKind === 'video', el = $('storyOpts'), n = SP.slides.length, keep = [...el.querySelectorAll('.row')].map(r => r.scrollLeft), top = el.scrollTop;
+  el.innerHTML = (vid ? '<h3>Scroll</h3>' + chips('mo', Object.entries(MOTIONS).filter(([k]) => n > 1 || k === 'fade' || k === SO.motion), SO.motion) + slider('sec', 'Per slide', SO.sec, .5, 5, .1) : '') + slider('size', 'Size', SO.size, 50, 100) + slider('rad', 'Corners', SO.rad, 0, 120)
+    + '<h3>Behind the slides</h3>' + chips('ba', [['blur', 'Blurred slide'], ['slide', 'Slide colour'], ['color', 'My colour']], SO.back) + (SO.back === 'color' ? '<div style="height:10px"></div>' + swatches(SO.color) : '')
+    + '<div class="row tg" style="margin-top:12px">' + [['card', 'Keep inside a card'], ['dots', 'Show dots']].map(([k, t]) => `<button class="chip" data-v="${k}" aria-pressed="${!!SO[k]}">${t}</button>`).join('') + '</div>';
+  const kept = () => { try { localStorage.setItem('swipely-story', JSON.stringify(SO)); } catch {} label(); }, on = (q, f) => el.querySelectorAll(q).forEach(b => b.onclick = () => { f(b); kept(); storyPanel(); });
+  const label = () => { const s = storyLength(n, SO), t = vid && n * SO.sec * (SO.motion === 'back' ? 2 : 1) > MAX_SECONDS; $('storyDo').textContent = vid ? `Make ${Math.round(s)} second video` : `Make ${plural(n, 'picture')}`; $('storyNote').textContent = t ? 'Stories stop at 60 seconds, so this one scrolls faster to fit.' : vid ? 'Tap the preview to pause it.' : 'Each slide becomes one Story picture.'; };
+  on('.mo button', b => { SO.motion = b.dataset.v; clock = 0; }); on('.ba button', b => { SO.back = b.dataset.v; }); on('.tg button', b => { SO[b.dataset.v] = !SO[b.dataset.v]; }); on('.pal button', b => { SO.color = b.dataset.c; });
+  const pc = el.querySelector('.pal input'); if (pc) { pc.oninput = () => { SO.color = pc.value; }; pc.onchange = kept; }
+  el.querySelectorAll('input[type=range]').forEach(r => { r.oninput = () => { SO[r.dataset.k] = +r.value; r.nextElementSibling.textContent = r.value; label(); }; r.onchange = kept; }); label();
+  el.scrollTop = top; el.querySelectorAll('.row').forEach((r, i) => { if (keep[i]) r.scrollLeft = keep[i]; });
+}
+$('storyDo').onclick = async () => {
+  if (made) return handOver(made, $('storyDo'), () => { $('storyDo').disabled = false; });
+  const run = ++storyRun, stopped = () => run !== storyRun, base = SP.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'story', vid = storyKind === 'video', wasPaused = paused, tell = v => { if (!stopped()) $('storyDo').textContent = `Making it, ${Math.round(v * 100)}%`; };
+  $('storyDo').disabled = true; $('storyOpts').hidden = true; paused = true; $('storyNote').textContent = 'Keep Swipely open until this finishes.'; let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    await loadFonts(); SP.els.forEach(e => e.type === 'text' && layoutText(e)); const r = await (vid ? storyVideo : storyPictures)(SP, { ...SO }, tell, stopped); if (!r || stopped()) return;
+    made = [r].flat().map((blob, i, a) => ({ blob, url: URL.createObjectURL(blob), name: `${base}-story${a.length > 1 ? '-' + String(i + 1).padStart(2, '0') : ''}.${{ 'video/mp4': 'mp4', 'video/webm': 'webm' }[blob.type] || 'jpg'}` }));
+    $('storyOut').replaceChildren(...made.map(m => { const d = document.createElement('div'), x = document.createElement(vid ? 'video' : 'img'); x.src = m.url; if (vid) Object.assign(x, { controls: true, loop: true, muted: true, playsInline: true, autoplay: !wasPaused }); else x.alt = 'Story picture'; d.append(x); return d; }));
+    $('sv').hidden = true; $('storyOut').hidden = false; $('storyDo').textContent = vid ? 'Share or save video' : `Share or save ${plural(made.length, 'picture')}`; $('storyNote').textContent = 'Pick Instagram in the share menu, or save it and add it to your Story.';
+  } catch (e) { if (!stopped()) { $('storyOpts').hidden = false; storyPanel(); $('storyNote').textContent = `The ${vid ? 'video' : 'export'} stopped. ${e.message || 'Try fewer slides'}.`; } }
+  finally { full.clear(); lock?.release?.().catch(() => {}); if (!stopped()) $('storyDo').disabled = false; paused = wasPaused; }
+};
+
+/* ---------- installed app and offline use, only outside Claude ---------- */
+if (window.top === window && location.protocol.startsWith('http')) {
+  document.head.insertAdjacentHTML('beforeend', '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Swipely">');
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
+  let hid = false; try { hid = localStorage.getItem('swipely-tip'); } catch {}
+  if (!hid && !matchMedia('(display-mode:standalone)').matches && !navigator.standalone && /iPhone|iPad/.test(navigator.userAgent)) { $('tip').hidden = false; $('tipX').onclick = () => { $('tip').hidden = true; try { localStorage.setItem('swipely-tip', 1); } catch {} }; }
 }
 
 /* ---------- start ---------- */

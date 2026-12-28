@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Swipely carousel maker</title>
-<meta name="claude:search" content="A free photo carousel maker for phones. Pick a template or start with up to 100 photos, and they fill frames on one long canvas that is cut into seamless swipeable slides. Edit photos, text, stickers and backgrounds, then save the slides as images. Neutral grey editor with bright sample layouts. Also: collage maker, photo dump maker, Instagram carousel app.">
+<meta name="claude:search" content="A free photo carousel maker for phones. Pick a template or start with up to 100 photos, and they fill frames on one long canvas that is cut into seamless swipeable slides. Edit photos, text, stickers and backgrounds, then save the slides as images or as a scrolling Story video. Neutral grey editor with bright sample layouts. Also: collage maker, photo dump maker, Instagram carousel app.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anybody:wdth,wght@125,800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Instrument+Sans:wght@600&family=Instrument+Serif&family=DM+Serif+Display&family=Syne:wght@800&family=Bebas+Neue&family=Archivo+Black&family=Space+Mono&family=Special+Elite&family=Caveat:wght@600&family=Reenie+Beanie&family=Permanent+Marker&family=Pinyon+Script&family=Yeseva+One&family=Jost&display=swap">
@@ -55,6 +55,8 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .dots{position:absolute;top:4px;right:4px;width:44px;height:44px;display:grid;place-items:center}.dots i{background:#fff;border-radius:6px;width:32px;height:32px;display:grid;place-items:center}
 #grid{columns:2;column-gap:12px;padding:14px 16px}#grid .card{break-inside:avoid;width:100%;margin-bottom:20px}
 @media(min-width:680px){#grid{columns:4}}
+.foot button{text-decoration:underline;font-weight:600}
+#tip{display:flex;gap:14px;align-items:center;margin:20px 16px 0;background:#fff;padding:14px 16px}#tip p{margin:0;font-size:15px;flex:1}
 .foot{color:var(--dim);font-size:14px;padding:10px 16px;max-width:60ch}
 </style>
 <main id="home" class="view">
@@ -62,11 +64,12 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   <div id="reel" tabindex="0" aria-label="Example carousel, scroll sideways"></div>
   <div class="wrap">
     <section class="start"><h1>All your photos, one long swipe</h1><div><button class="pill" id="go">Start with photos</button><button class="pill two" id="blank">Blank canvas</button></div></section>
+    <aside id="tip" hidden><p><strong>Keep your projects safe.</strong> Tap Share in Safari, then Add to Home Screen. Safari can delete a website's saved work after 7 days without a visit.</p><button class="chip" id="tipX">Got it</button></aside>
     <section id="recentBox" hidden><h2>Your projects</h2><div class="row" id="recent"></div></section>
     <h2>Templates</h2>
     <div class="row" id="cats"></div>
     <div id="grid"></div>
-    <p class="foot">The pictures shown here are drawings. This browser stores your photos and projects. If you clear its data, you delete them.</p>
+    <p class="foot">The pictures shown here are drawings. This browser stores your photos and projects. If you clear its data, you delete them. <button id="restore">Open a backup file</button></p>
   </div>
 </main>
 
@@ -76,7 +79,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 .swipe{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;align-items:center}
 .swipe::-webkit-scrollbar{display:none}
 .swipe>*{flex:none;width:100%;height:100%;scroll-snap-align:center;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;position:relative}
-.swipe canvas,.swipe img{max-width:100%;max-height:100%;display:block;-webkit-touch-callout:default}
+.swipe canvas,.swipe img,.swipe video{max-width:100%;max-height:100%;display:block;-webkit-touch-callout:default}
 .end{padding:12px 16px calc(14px + var(--sb));display:grid;gap:10px;max-width:560px;width:100%;margin:auto}
 .end p{margin:0;color:var(--dim);font-size:15px;text-align:center}
 .pips{display:flex;gap:5px;justify-content:center;flex-wrap:wrap;padding:10px}.pips i{width:9px;height:11px;background:#8d8e8c}.pips i.on{background:var(--ink)}
@@ -88,7 +91,7 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
   <div class="top"><button class="ib" data-close="peek" aria-label="Back"></button><b id="peekName"></b><span class="ib"></span></div>
   <div class="swipe" id="peekS"></div>
   <div class="nav"><button class="ib" data-step="-1" aria-label="Previous slide"></button><div class="pips"></div><button class="ib" data-step="1" aria-label="Next slide"></button></div>
-  <div class="end"><p id="peekInfo"></p><button class="pill" id="use">Use template</button></div>
+  <div class="end"><p id="peekInfo"></p><button class="pill" id="use">Use template</button><button class="pill two" id="drop" hidden>Delete template</button></div>
 </section>
 
 <style>
@@ -98,9 +101,9 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stro
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #mini{position:absolute;display:flex;background:var(--ink);color:#fff;border-radius:8px;padding:0 6px}#mini button{width:42px;height:44px;display:grid;place-items:center}#mini svg{width:20px;height:20px}
 #again{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);background:var(--pencil);border-radius:8px;padding:0 20px;font-weight:700;white-space:nowrap}
-#panel{background:var(--sheet);padding:14px 0;max-height:42vh;overflow-y:auto}
-#panel h3{font-size:15px;font-weight:600;margin:10px 16px 6px}#panel h3:first-child{margin-top:0}
-#panel label.sl{display:grid;grid-template-columns:84px 1fr 38px;gap:10px;align-items:center;padding:0 16px;font-size:15px;min-height:40px}
+#panel,#storyOpts{background:var(--sheet);padding:14px 0;max-height:42vh;overflow-y:auto}
+#panel h3,#storyOpts h3{font-size:15px;font-weight:600;margin:10px 16px 6px}#panel h3:first-child,#storyOpts h3:first-child{margin-top:0}
+label.sl{display:grid;grid-template-columns:84px 1fr 38px;gap:10px;align-items:center;padding:0 16px;font-size:15px;min-height:40px}
 input[type=range]{accent-color:var(--ink);width:100%;height:32px}
 .sw{width:44px;height:44px;border-radius:50%;border:1px solid #0003;padding:0}.sw[aria-pressed=true]{box-shadow:inset 0 0 0 3px #fff,0 0 0 3px var(--ink);border:0;margin:0 3px}
 input.sw{appearance:none;background:conic-gradient(#f55,#fd5,#5d8,#5bf,#b6f,#f55);overflow:hidden}input.sw::-webkit-color-swatch-wrapper{opacity:0}
@@ -130,6 +133,22 @@ input.sw{appearance:none;background:conic-gradient(#f55,#fd5,#5d8,#5bf,#b6f,#f55
 </section>
 
 <style>
+#story{background:var(--stage)}#story .top{background:var(--sheet);display:flex;align-items:center;justify-content:space-between;padding:calc(6px + var(--st)) 8px 6px}
+#storyShow{flex:1;min-height:0;display:grid;place-items:center;padding:12px;grid-template:minmax(0,1fr)/minmax(0,1fr)}
+#sv{max-width:100%;max-height:100%;border-radius:12px;display:block}
+#storyOut{width:100%;height:100%}#storyOut video,#storyOut img{border-radius:12px}
+#story .end{background:var(--sheet);max-width:none;padding-top:8px}#story .end>*{max-width:560px;width:100%;margin:auto}#storyOpts{max-height:36vh}
+@media(prefers-reduced-motion:no-preference){#sheet{animation:rise .28s cubic-bezier(.2,.9,.3,1)}#shade{animation:dim .2s}#panel>*{animation:dim .16s}.view:not(#home){animation:dim .18s}.pill,.chip,#bar button{transition:background .15s,transform .1s}.pill:active,.chip:active,#bar button:active{transform:scale(.96)}}
+@keyframes rise{from{transform:translateY(60%)}}@keyframes dim{from{opacity:0}}
+</style>
+<section id="story" class="view" hidden>
+  <div class="top"><button class="ib" id="storyBack" aria-label="Back"></button><b id="storyName"></b><span class="ib"></span></div>
+  <div id="storyShow"><canvas id="sv" width="540" height="960" aria-label="Story preview"></canvas><div class="swipe" id="storyOut" hidden></div></div>
+  <div id="storyOpts"></div>
+  <div class="end"><p id="storyNote"></p><button class="pill" id="storyDo"></button></div>
+</section>
+
+<style>
 #shade{position:fixed;inset:0;background:#1313138c;display:flex;align-items:flex-end;justify-content:center;z-index:9}
 #sheet{background:var(--sheet);width:100%;max-width:560px;border-radius:14px 14px 0 0;padding:20px 0 calc(20px + var(--sb));max-height:86vh;overflow-y:auto}
 #sheet h2{font-size:21px;margin:0 16px 6px;letter-spacing:-.02em}#sheet p{margin:0 16px 14px;color:var(--dim)}
@@ -141,8 +160,11 @@ input.sw{appearance:none;background:conic-gradient(#f55,#fd5,#5d8,#5bf,#b6f,#f55
 <div id="shade" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
 <div id="toast" role="status" hidden></div>
 <input type="file" id="files" accept="image/*" multiple hidden>
+<input type="file" id="backup" accept=".json,application/json" hidden>
 
+<script src="vendor/mp4-muxer.js"></script>
 <script src="engine.js"></script>
+<script src="story.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

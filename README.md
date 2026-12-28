@@ -6,9 +6,17 @@ Swipely is a free photo carousel maker that runs in a phone browser. You pick ph
 
 - Builds a carousel from up to 100 photos in one of five styles. A button makes another layout from the same photos.
 - Fills a template with all the photos you pick at once. If photos are left over, it offers to add slides.
-- Includes 21 templates. The smallest holds 1 photo and the largest holds 51.
-- Moves, scales, rotates, crops, swaps and filters photos. It also adds text, stickers, frame styles and backgrounds.
+- Includes 31 templates. Eight of them are made for Stories. You can save your own layouts as templates.
+- Turns a carousel into a Story video of up to 60 seconds. There are eight scroll styles, and you set the speed, size, corners and background.
+- Edits photos with 15 filters, seven sliders, crop and frame styles. One button applies a look to every photo.
+- Adds text with five effects, stickers, gradients, patterns and blurred photo backgrounds.
+- Switches a project between 4:5, 3:4, 9:16 and 1:1.
 - Exports up to 20 slides as JPG or PNG. Each slide is 1080 pixels wide.
+- Saves a project as a backup file that you can open on another device.
+
+## The free promise
+
+Every feature works for every person. The app must not add a paywall, a trial, a locked item, a watermark, an advert or an account. The app runs on the phone and needs no server, so extra users do not add a processing bill.
 
 ## Run it
 
@@ -26,7 +34,10 @@ Then open http://localhost:8000.
 | --- | --- |
 | `index.html` | Page structure and styles |
 | `engine.js` | Storage, drawing, templates and automatic layouts |
+| `story.js` | Story scroll styles, video and pictures |
 | `app.js` | Screens, touch gestures, editor tools and export |
+| `sw.js` | Offline copy of the app |
+| `vendor/mp4-muxer.js` | Writes MP4 files. MIT license, by Vanilagy |
 
 ## How it works
 
@@ -49,8 +60,9 @@ Add an entry to `TEMPLATES` in `engine.js`. This one makes a single square slide
 ## Limits
 
 - Photos over 2160 pixels on the long edge are scaled down when you add them.
-- Clearing browser data deletes your projects.
-- Video, background removal and offline use are not built.
+- Clearing browser data deletes your projects. Safari may also delete them after 7 days without a visit. Add the app to the Home Screen or save a backup file.
+- Story videos have no sound. Add music in Instagram.
+- Video clips and background removal are not built.
 - The app was tested in Chrome at phone size. It has not been tested on an iPhone.
 
 ## Credits
