@@ -2,6 +2,18 @@
 
 Swipely is a free photo carousel maker that runs in a phone browser. You pick photos, it places them on one long canvas, and it cuts that canvas into slides for Instagram or TikTok. It has no account, no watermark and no paid tier.
 
+## Install
+
+**Open the app: https://hassannasir-code.github.io/swipely/**
+
+You do not need a GitHub account.
+
+- **iPhone.** Open the link in Safari. Tap Share, then Add to Home Screen.
+- **Android.** Open the link in Chrome. Open the menu, then tap Add to Home screen.
+- **Computer.** Open the link in any current browser. Chrome and Edge show an install button in the address bar.
+
+After the first visit, the app opens without a connection. The [website](https://hassannasir-code.github.io/swipely/site/) has a guide with pictures.
+
 ## What it does
 
 - Builds a carousel from up to 100 photos in one of five styles. A button makes another layout from the same photos.
@@ -36,6 +48,7 @@ Then open http://localhost:8000.
 | `engine.js` | Storage, drawing, templates and automatic layouts |
 | `story.js` | Story scroll styles, video and pictures |
 | `app.js` | Screens, touch gestures, editor tools and export |
+| `site/` | The website and the guide |
 | `sw.js` | Offline copy of the app |
 | `vendor/mp4-muxer.js` | Writes MP4 files. MIT license, by Vanilagy |
 
@@ -67,7 +80,7 @@ Add an entry to `TEMPLATES` in `engine.js`. This one makes a single square slide
 
 ## Credits
 
-The typefaces come from Google Fonts. The code draws the sample pictures, stickers and templates.
+The app loads its typefaces from Google Fonts. The website includes Anybody and Hanken Grotesk under the SIL Open Font License. The code draws the sample pictures, stickers and templates.
 
 ## License
 
